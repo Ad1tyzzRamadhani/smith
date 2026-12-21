@@ -1,13 +1,23 @@
 #include <iostream>
 #include <fstream>
 #include <sstream>
-#include <string>                                     #include <vector>
+#include <string>
+#include <vector>
 #include <regex>
 #include <filesystem>
 #include <stdexcept>
 #include <cstdlib>
-#include <chrono>                                     
+#include <chrono>
+
 namespace fs = std::filesystem;
+
+namespace color {
+    inline constexpr const char* reset = "\033[0m";
+    inline constexpr const char* tag   = "\033[36m"; // cyan lembut untuk [SMITH]
+    inline constexpr const char* ok    = "\033[32m"; // hijau lembut untuk status selesai
+    inline constexpr const char* dim   = "\033[90m"; // abu-abu redup untuk detail path/label
+    inline constexpr const char* err   = "\033[31m"; // merah lembut untuk error
+}
 
 struct PackageMeta {
     std::string pacname;
@@ -17,7 +27,8 @@ struct PackageMeta {
 
 static std::string trim(const std::string& s) {
     size_t start = s.find_first_not_of(" \t\r\n");
-    if (start == std::string::npos) return "";            size_t end = s.find_last_not_of(" \t\r\n");
+    if (start == std::string::npos) return "";
+    size_t end = s.find_last_not_of(" \t\r\n");
     return s.substr(start, end - start + 1);
 }
 
@@ -51,6 +62,14 @@ static std::string readFile(const fs::path& path) {
     std::ostringstream buffer;
     buffer << file.rdbuf();
     return buffer.str();
+}
+
+static void writeFile(const fs::path& path, const std::string& content) {
+    std::ofstream file(path);
+    if (!file) {
+        throw std::runtime_error("Cannot write file: " + path.string());
+    }
+    file << content;
 }
 
 static std::string loadLibPath(const fs::path& configPath = "config.crof") {
@@ -112,9 +131,9 @@ static PackageMeta parseMetaCrof(const fs::path& metaPath) {
 }
 
 static void printMeta(const PackageMeta& meta) {
-    std::cout << "Package : " << meta.pacname << "\n";
-    std::cout << "Version : " << meta.version << "\n";
-    std::cout << "Author  : " << meta.author << "\n";
+    std::cout << color::dim << "  Package : " << color::reset << meta.pacname << "\n";
+    std::cout << color::dim << "  Version : " << color::reset << meta.version << "\n";
+    std::cout << color::dim << "  Author  : " << color::reset << meta.author << "\n";
 }
 
 static fs::path makeTempCloneDir() {
@@ -160,6 +179,23 @@ static void copyLibraryToLibPath(const fs::path& srcDir, const fs::path& targetP
     }
 }
 
+static void cmdMakeProject(const std::string& projectName) {
+    fs::path projectDir(projectName);
+    if (fs::exists(projectDir)) {
+        throw std::runtime_error("Target already exists: " + projectDir.string());
+    }
+
+    fs::create_directories(projectDir / "src");
+    writeFile(projectDir / "config.crof", "libpath = \"src\"\n");
+    writeFile(projectDir / "main.q", "int main() { return 0; }\n");
+
+    std::cout << color::tag << "[SMITH] " << color::ok << "Created project "
+              << color::reset << projectDir.string() << "\n";
+    std::cout << color::dim << "  - config.crof (libpath = \"src\")\n"
+              << "  - src/\n"
+              << "  - main.q" << color::reset << "\n";
+}
+
 static void cmdInspect(const std::string& source) {
     fs::path localPath(source);
     if (fs::exists(localPath)) {
@@ -190,27 +226,29 @@ static void cmdInstall(const std::string& source) {
     fs::path localPath(source);
     if (fs::exists(localPath) && fs::is_directory(localPath)) {
         PackageMeta meta = parseMetaCrof(localPath / "meta.crof");
-        std::cout << "[SMITH] Checking metadata...\n";
+        std::cout << color::tag << "[SMITH] " << color::reset << "Checking metadata...\n";
         printMeta(meta);
 
         fs::path destDir = fs::path(libPath) / meta.pacname;
         copyLibraryToLibPath(localPath, destDir, false);
-        std::cout << "[SMITH] Installed '" << meta.pacname << "' (" << meta.version << ") -> " << destDir.string() << "\n";
+        std::cout << color::tag << "[SMITH] " << color::ok << "Installed '" << meta.pacname
+                  << "' (" << meta.version << ") -> " << color::dim << destDir.string() << color::reset << "\n";
         return;
     }
 
     fs::path tmpDir = makeTempCloneDir();
     try {
-        std::cout << "[SMITH] Cloning via git: " << source << "\n";
+        std::cout << color::tag << "[SMITH] " << color::reset << "Cloning via git: " << source << "\n";
         cloneRepo(source, tmpDir);
 
         PackageMeta meta = parseMetaCrof(tmpDir / "meta.crof");
-        std::cout << "[SMITH] Metadata verified:\n";
+        std::cout << color::tag << "[SMITH] " << color::reset << "Metadata verified:\n";
         printMeta(meta);
 
         fs::path destDir = fs::path(libPath) / meta.pacname;
         copyLibraryToLibPath(tmpDir, destDir, false);
-        std::cout << "[SMITH] Pushed to libpath: " << destDir.string() << "\n";
+        std::cout << color::tag << "[SMITH] " << color::ok << "Pushed to libpath: "
+                  << color::dim << destDir.string() << color::reset << "\n";
 
         fs::remove_all(tmpDir);
     } catch (...) {
@@ -227,17 +265,18 @@ static void cmdList() {
 
     fs::path libRoot(libPath);
     if (!fs::exists(libRoot)) {
-        std::cout << "[SMITH] libpath directory does not exist: " << libRoot.string() << "\n";
+        std::cout << color::tag << "[SMITH] " << color::reset << "libpath directory does not exist: " << libRoot.string() << "\n";
         return;
     }
 
-    std::cout << "[SMITH] Packages in " << libRoot.string() << ":\n";
+    std::cout << color::tag << "[SMITH] " << color::reset << "Packages in " << color::dim << libRoot.string() << color::reset << ":\n";
     for (const auto& entry : fs::directory_iterator(libRoot)) {
         if (!entry.is_directory()) continue;
         fs::path metaFile = entry.path() / "meta.crof";
         if (fs::exists(metaFile)) {
             PackageMeta meta = parseMetaCrof(metaFile);
-            std::cout << "  - " << meta.pacname << " v" << meta.version << " (by " << meta.author << ")\n";
+            std::cout << "  - " << meta.pacname << " " << color::ok << "v" << meta.version
+                      << color::dim << " (by " << meta.author << ")" << color::reset << "\n";
         }
     }
 }
@@ -264,7 +303,8 @@ static void cmdDrop(const std::string& pkgName) {
     fs::path pkgDir = resolveInstalledPkgDir(pkgName);
     PackageMeta meta = parseMetaCrof(pkgDir / "meta.crof");
     fs::remove_all(pkgDir);
-    std::cout << "[SMITH] Dropped package '" << meta.pacname << "' (" << pkgDir.string() << ")\n";
+    std::cout << color::tag << "[SMITH] " << color::ok << "Dropped package '" << meta.pacname
+              << "' " << color::dim << "(" << pkgDir.string() << ")" << color::reset << "\n";
 }
 
 static void cmdInfo(const std::string& target) {
@@ -282,7 +322,9 @@ static void cmdInfo(const std::string& target) {
 }
 
 static void printUsage() {
-    std::cout << "Usage:\n"
+    std::cout << color::tag << "Usage:\n" << color::reset
+              << "  smith make app <projectname>     Create project dir with config.crof, src/, and main.q\n"
+              << "  smith make <projectname>         Shorthand for 'smith make app <projectname>'\n"
               << "  smith install <git_url_or_dir>   Clone via git, read meta.crof, and push to libpath\n"
               << "  smith inspect <git_url_or_dir>   Check pacname, version, and author from meta.crof\n"
               << "  smith info <package_or_source>   Show metadata from meta.crof\n"
@@ -299,7 +341,20 @@ int main(int argc, char* argv[]) {
         }
 
         std::string cmd = argv[1];
-        if (cmd == "install" || cmd == "add" || cmd == "push") {
+        if (cmd == "make") {
+            if (argc < 3) {
+                throw std::runtime_error("Missing project name");
+            }
+            std::string sub = argv[2];
+            if (sub == "app" || sub == "proj" || sub == "project") {
+                if (argc < 4) {
+                    throw std::runtime_error("Missing project name after 'make " + sub + "'");
+                }
+                cmdMakeProject(argv[3]);
+            } else {
+                cmdMakeProject(sub);
+            }
+        } else if (cmd == "install" || cmd == "add" || cmd == "push") {
             if (argc < 3) {
                 throw std::runtime_error("Missing repository URL or directory path");
             }
@@ -331,7 +386,7 @@ int main(int argc, char* argv[]) {
         }
         return 0;
     } catch (const std::exception& ex) {
-        std::cerr << "[SMITH][ERROR] " << ex.what() << "\n";
+        std::cerr << color::err << "[SMITH][ERROR] " << color::reset << ex.what() << "\n";
         return 1;
     }
 }
