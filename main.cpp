@@ -54,6 +54,12 @@ static std::string shellsQuote(const std::string& s) {
     return quoted;
 }
 
+static std::string getEnvOrDefault(const char* name, const std::string& fallback = "") {
+    const char* val = std::getenv(name);
+    if (val && *val != '\0') return std::string(val);
+    return fallback;
+}
+
 static std::string readFile(const fs::path& path) {
     std::ifstream file(path);
     if (!file) {
@@ -136,9 +142,9 @@ static void printMeta(const PackageMeta& meta) {
     std::cout << color::dim << "  Author  : " << color::reset << meta.author << "\n";
 }
 
-static fs::path makeTempCloneDir() {
+static fs::path makeTempCloneDir(const std::string& prefix = "smith_fetch_") {
     auto ticks = std::chrono::steady_clock::now().time_since_epoch().count();
-    fs::path tmpDir = fs::temp_directory_path() / ("smith_fetch_" + std::to_string(ticks));
+    fs::path tmpDir = fs::temp_directory_path() / (prefix + std::to_string(ticks));
     fs::create_directories(tmpDir);
     return tmpDir;
 }
@@ -148,6 +154,14 @@ static void cloneRepo(const std::string& repoUrl, const fs::path& destDir) {
     int status = std::system(cmd.c_str());
     if (status != 0) {
         throw std::runtime_error("Failed to clone repository via git: " + repoUrl);
+    }
+}
+
+static void pullRepo(const fs::path& repoDir) {
+    std::string cmd = "git -C " + shellsQuote(repoDir.string()) + " pull --ff-only";
+    int status = std::system(cmd.c_str());
+    if (status != 0) {
+        throw std::runtime_error("Failed to update repository via git pull: " + repoDir.string());
     }
 }
 
@@ -177,6 +191,67 @@ static void copyLibraryToLibPath(const fs::path& srcDir, const fs::path& targetP
             fs::copy_file(entry.path(), outPath, fs::copy_options::overwrite_existing);
         }
     }
+}
+
+static void cmdGetCompiler(const std::string& customRepoUrl = "") {
+    const std::string defaultRepo = "https://github.com/Ad1tyzzRamadhani/quelang.git";
+    std::string repoUrl = customRepoUrl.empty()
+        ? getEnvOrDefault("QUELANG_REPO_URL", defaultRepo)
+        : customRepoUrl;
+
+    std::string cxxBin = getEnvOrDefault("CXX", "g++");
+    std::string prefix = getEnvOrDefault("PREFIX");
+    fs::path binDir = !prefix.empty() ? (fs::path(prefix) / "bin") : fs::path("/usr/local/bin");
+
+    fs::path cwd = fs::current_path();
+    fs::path buildDir;
+    bool inCompilerSourceDir = fs::exists(cwd / "main.cpp");
+
+    if (inCompilerSourceDir) {
+        buildDir = cwd;
+        std::cout << color::tag << "[SMITH] " << color::reset
+                  << "Detected main.cpp in current directory, building in-place...\n";
+    } else {
+        std::string defaultWorkDir = (cwd / "quelang").string();
+        buildDir = fs::path(getEnvOrDefault("WORK_DIR", defaultWorkDir));
+
+        if (fs::exists(buildDir / ".git")) {
+            std::cout << color::tag << "[SMITH] " << color::reset
+                      << "Updating compiler source in " << color::dim << buildDir.string() << color::reset << "...\n";
+            pullRepo(buildDir);
+        } else {
+            std::cout << color::tag << "[SMITH] " << color::reset
+                      << "Fetching compiler from " << repoUrl << "...\n";
+            cloneRepo(repoUrl, buildDir);
+        }
+    }
+
+    fs::path mainCpp = buildDir / "main.cpp";
+    if (!fs::exists(mainCpp)) {
+        throw std::runtime_error("main.cpp not found in: " + buildDir.string());
+    }
+
+    fs::path qcOut = buildDir / "qc";
+    std::cout << color::tag << "[SMITH] " << color::reset
+              << "Compiling compiler (" << cxxBin << " -std=c++17 -O2 main.cpp -o qc)...\n";
+
+    std::string compileCmd = "cd " + shellsQuote(buildDir.string()) + " && " +
+                             shellsQuote(cxxBin) + " -std=c++17 -O2 main.cpp -o qc";
+    if (std::system(compileCmd.c_str()) != 0 || !fs::exists(qcOut)) {
+        throw std::runtime_error("Failed to compile Quelang compiler (qc)");
+    }
+
+    fs::create_directories(binDir);
+    fs::path targetBin = binDir / "qc";
+
+    std::string installCmd = "chmod +x " + shellsQuote(qcOut.string()) + " && mv " +
+                             shellsQuote(qcOut.string()) + " " + shellsQuote(targetBin.string());
+    if (std::system(installCmd.c_str()) != 0) {
+        throw std::runtime_error("Failed to install qc to " + targetBin.string());
+    }
+
+    std::cout << color::tag << "[SMITH] " << color::ok << "qc terpasang di "
+              << color::reset << targetBin.string() << "\n";
 }
 
 static void cmdMakeProject(const std::string& projectName) {
@@ -325,6 +400,7 @@ static void printUsage() {
     std::cout << color::tag << "Usage:\n" << color::reset
               << "  smith make app <projectname>     Create project dir with config.crof, src/, and main.q\n"
               << "  smith make <projectname>         Shorthand for 'smith make app <projectname>'\n"
+              << "  smith get compiler [repo_url]    Install or update the Quelang compiler (qc)\n"
               << "  smith install <git_url_or_dir>   Clone via git, read meta.crof, and push to libpath\n"
               << "  smith inspect <git_url_or_dir>   Check pacname, version, and author from meta.crof\n"
               << "  smith info <package_or_source>   Show metadata from meta.crof\n"
@@ -341,7 +417,18 @@ int main(int argc, char* argv[]) {
         }
 
         std::string cmd = argv[1];
-        if (cmd == "make") {
+        if (cmd == "get") {
+            if (argc < 3) {
+                throw std::runtime_error("Missing target after 'get' (try: smith get compiler)");
+            }
+            std::string target = argv[2];
+            if (target == "compiler" || target == "qc") {
+                std::string repoOverride = (argc >= 4) ? argv[3] : "";
+                cmdGetCompiler(repoOverride);
+            } else {
+                throw std::runtime_error("Unknown 'get' target: " + target);
+            }
+        } else if (cmd == "make") {
             if (argc < 3) {
                 throw std::runtime_error("Missing project name");
             }
