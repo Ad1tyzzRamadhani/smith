@@ -3,6 +3,7 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#include <map>
 #include <regex>
 #include <filesystem>
 #include <stdexcept>
@@ -25,6 +26,7 @@ struct PackageMeta {
     std::string version;
     std::string author;
     std::string srcurl;
+    std::map<std::string, std::string> fields;
 };
 
 static void logInfo(const std::string& msg) {
@@ -64,6 +66,31 @@ static std::string stripQuotes(const std::string& s) {
         return v.substr(1, v.size() - 2);
     }
     return v;
+}
+
+static std::string stripCommentsOutsideQuotes(const std::string& line) {
+    std::string cleaned;
+    cleaned.reserve(line.size());
+    bool inDouble = false;
+    bool inSingle = false;
+
+    for (size_t i = 0; i < line.size(); ++i) {
+        char c = line[i];
+        if (c == '"' && !inSingle) {
+            inDouble = !inDouble;
+            cleaned.push_back(c);
+        } else if (c == '\'' && !inDouble) {
+            inSingle = !inSingle;
+            cleaned.push_back(c);
+        } else if (!inDouble && !inSingle && c == '#') {
+            break;
+        } else if (!inDouble && !inSingle && c == '/' && i + 1 < line.size() && line[i + 1] == '/') {
+            break;
+        } else {
+            cleaned.push_back(c);
+        }
+    }
+    return cleaned;
 }
 
 static std::string shellsQuote(const std::string& s) {
@@ -200,29 +227,7 @@ static PackageMeta parseMetaCrof(const fs::path& metaPath) {
     std::string line;
 
     while (std::getline(iss, line)) {
-        std::string cleaned;
-        cleaned.reserve(line.size());
-        bool inDouble = false;
-        bool inSingle = false;
-
-        for (size_t i = 0; i < line.size(); ++i) {
-            char c = line[i];
-            if (c == '"' && !inSingle) {
-                inDouble = !inDouble;
-                cleaned.push_back(c);
-            } else if (c == '\'' && !inDouble) {
-                inSingle = !inSingle;
-                cleaned.push_back(c);
-            } else if (!inDouble && !inSingle && c == '#') {
-                break;
-            } else if (!inDouble && !inSingle && c == '/' && i + 1 < line.size() && line[i + 1] == '/') {
-                break;
-            } else {
-                cleaned.push_back(c);
-            }
-        }
-
-        line = trim(cleaned);
+        line = trim(stripCommentsOutsideQuotes(line));
         if (line.empty()) continue;
 
         size_t eqPos = line.find('=');
@@ -231,6 +236,7 @@ static PackageMeta parseMetaCrof(const fs::path& metaPath) {
         std::string key = trim(line.substr(0, eqPos));
         std::string val = stripQuotes(line.substr(eqPos + 1));
 
+        meta.fields[key] = val;
         if (key == "pacname") meta.pacname = val;
         else if (key == "version") meta.version = val;
         else if (key == "author") meta.author = val;
@@ -534,6 +540,162 @@ static void cmdUpdateAll() {
     }
 }
 
+static std::vector<std::string> tokenizeQuotedArgs(const std::string& text) {
+    std::vector<std::string> tokens;
+    std::string cur;
+    bool inQuote = false;
+    char quoteChar = '\0';
+
+    for (size_t i = 0; i < text.size(); ++i) {
+        char c = text[i];
+        if (inQuote) {
+            if (c == quoteChar) {
+                inQuote = false;
+                tokens.push_back(cur);
+                cur.clear();
+            } else {
+                cur.push_back(c);
+            }
+        } else {
+            if (c == '"' || c == '\'') {
+                inQuote = true;
+                quoteChar = c;
+                cur.clear();
+            } else if (c == ' ' || c == '\t') {
+                if (!cur.empty()) {
+                    tokens.push_back(cur);
+                    cur.clear();
+                }
+            } else {
+                cur.push_back(c);
+            }
+        }
+    }
+    if (!cur.empty()) {
+        tokens.push_back(cur);
+    }
+    return tokens;
+}
+
+static std::string resolveBuildPlaceholders(
+    const std::string& input,
+    const std::map<std::string, std::string>& vars,
+    const std::string& libPath
+) {
+    std::string out;
+    out.reserve(input.size());
+
+    for (size_t i = 0; i < input.size(); ++i) {
+        if (input[i] == '{') {
+            size_t closePos = input.find('}', i + 1);
+            if (closePos != std::string::npos) {
+                std::string key = trim(input.substr(i + 1, closePos - (i + 1)));
+                if (key == "/libpath") {
+                    std::string lp = libPath;
+                    if (!lp.empty() && lp.back() == '/') lp.pop_back();
+                    out += lp;
+                } else if (key == "libpath") {
+                    out += libPath;
+                } else {
+                    auto it = vars.find(key);
+                    if (it != vars.end()) {
+                        out += it->second;
+                    } else {
+                        out.append(input, i, closePos - i + 1);
+                    }
+                }
+                i = closePos;
+                continue;
+            }
+        }
+        out.push_back(input[i]);
+    }
+    return out;
+}
+
+static std::string queryPackageMetaField(const std::string& pkgName, const std::string& fieldName) {
+    fs::path pkgDir = resolveInstalledPkgDir(pkgName);
+    PackageMeta meta = parseMetaCrof(pkgDir / "meta.crof");
+
+    if (fieldName == "dir" || fieldName == "path") {
+        return pkgDir.string();
+    }
+    auto it = meta.fields.find(fieldName);
+    if (it == meta.fields.end()) {
+        throw std::runtime_error("Field '" + fieldName + "' tidak ada di meta.crof paket '" + pkgName + "'");
+    }
+    return it->second;
+}
+
+static void cmdBuild() {
+    fs::path buildFile = fs::current_path() / "build.crof";
+    if (!fs::exists(buildFile) || !fs::is_regular_file(buildFile)) {
+        throw std::runtime_error("build.crof tidak ditemukan di direktori saat ini.");
+    }
+
+    std::string libPath = loadLibPath("config.crof");
+    std::map<std::string, std::string> vars;
+    std::vector<std::string> runCmds;
+
+    logInfo("Membaca build.crof...");
+    std::istringstream iss(readFile(buildFile));
+    std::string line;
+    size_t lineNo = 0;
+
+    while (std::getline(iss, line)) {
+        ++lineNo;
+        line = trim(stripCommentsOutsideQuotes(line));
+        if (line.empty()) continue;
+
+        if (line.rfind("run", 0) == 0 && (line.size() == 3 || line[3] == ' ' || line[3] == '\t' || line[3] == '"')) {
+            std::string rest = trim(line.substr(3));
+            std::string cmdText = stripQuotes(rest);
+            if (cmdText.empty()) {
+                throw std::runtime_error("Perintah run kosong pada baris " + std::to_string(lineNo));
+            }
+            runCmds.push_back(cmdText);
+            continue;
+        }
+
+        size_t eqPos = line.find('=');
+        if (eqPos == std::string::npos) {
+            throw std::runtime_error("Sintaks tidak dikenali pada build.crof baris " + std::to_string(lineNo) + ": " + line);
+        }
+
+        std::string varName = trim(line.substr(0, eqPos));
+        std::string rhs = trim(line.substr(eqPos + 1));
+
+        if (varName.empty()) {
+            throw std::runtime_error("Nama variabel kosong pada baris " + std::to_string(lineNo));
+        }
+
+        if (rhs.rfind("get package", 0) == 0) {
+            std::string argsPart = trim(rhs.substr(11));
+            std::vector<std::string> args = tokenizeQuotedArgs(argsPart);
+            if (args.size() < 2) {
+                throw std::runtime_error("Format 'get package \"nama\" \"field\"' tidak valid pada baris " + std::to_string(lineNo));
+            }
+            std::string pkgName = resolveBuildPlaceholders(args[0], vars, libPath);
+            std::string fieldName = resolveBuildPlaceholders(args[1], vars, libPath);
+            vars[varName] = queryPackageMetaField(pkgName, fieldName);
+        } else {
+            std::string rawVal = stripQuotes(rhs);
+            vars[varName] = resolveBuildPlaceholders(rawVal, vars, libPath);
+        }
+    }
+
+    for (const auto& rawCmd : runCmds) {
+        std::string finalCmd = resolveBuildPlaceholders(rawCmd, vars, libPath);
+        logStep("run: " + finalCmd);
+        int status = std::system(finalCmd.c_str());
+        if (status != 0) {
+            throw std::runtime_error("Perintah gagal (exit " + std::to_string(status) + "): " + finalCmd);
+        }
+    }
+
+    logOk("Build selesai.");
+}
+
 static void cmdVersion(const std::string& pkgName) {
     fs::path pkgDir = resolveInstalledPkgDir(pkgName);
     PackageMeta meta = parseMetaCrof(pkgDir / "meta.crof");
@@ -617,6 +779,7 @@ static void printUsage() {
               << "  smith make <nama>            Buat proyek baru (config.crof, src/, main.q)\n"
               << "  smith get compiler           Pasang / update compiler qc dan CRU ke PATH\n"
               << "  smith status                 Cek keberadaan binary qc, cru, dan smith di PATH\n"
+              << "  smith build                  Jalankan perintah build dari build.crof\n"
               << "  smith install <url|folder>   Pasang paket ke libpath\n"
               << "  smith update <paket|--all>   Perbarui paket (atau semua paket) dari srcurl\n"
               << "  smith list                   Lihat daftar paket terpasang\n"
@@ -639,6 +802,8 @@ int main(int argc, char* argv[]) {
             return 0;
         } else if (cmd == "status") {
             cmdStatus();
+        } else if (cmd == "build") {
+            cmdBuild();
         } else if (cmd == "get") {
             if (argc < 3) {
                 throw std::runtime_error("Target kurang. Coba: smith get compiler");
