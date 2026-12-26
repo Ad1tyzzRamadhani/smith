@@ -810,12 +810,13 @@ int main(int argc, char* argv[]) {
             if (argc < 3) {
                 throw std::runtime_error("Kata kunci belum diisi. Coba: smith grep \"nama_paket\"");
             }
-            std::string kw = argv[2];
-            for (int i = 3; i < argc; ++i) {
+            std::string count = argv[2];
+            std::string kw = argv[3];
+            for (int i = 4; i < argc; ++i) {
                 kw += " ";
                 kw += argv[i];
             }
-            return grep(kw);
+            return grep(kw, std::stoi(count));
         } else if (cmd == "get") {
             if (argc < 3) {
                 throw std::runtime_error("Target kurang. Coba: smith get compiler");
