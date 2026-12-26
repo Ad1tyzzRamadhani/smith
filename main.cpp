@@ -818,7 +818,7 @@ int main(int argc, char* argv[]) {
             if (argc < 3) {
                 throw std::runtime_error("Kata kunci belum diisi. Coba: smith grep \"nama_paket\"");
             }
-            int count;
+            int count = 1;
             std::string kw = argv[2];
             int namec = 3;
             if (kw == "-cnt") {
