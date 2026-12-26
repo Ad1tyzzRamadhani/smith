@@ -258,7 +258,7 @@ std::vector<RepoCandidate> searchGitHubRepos(const std::string& keyword) {
         }
     }
     std::string q = urlEncode(keyword + " in:name");
-    std::string url = "https://api.github.com/search/repositories?q=" + q + "&sort=updated&per_page=100";
+    std::string url = "https://api.github.com/search/repositories?q=" + q + "&sort=updated&per_page=30";
     std::string json = httpGet(url);
     if (json.empty()) {
         throw std::runtime_error("Gagal mengambil data pencarian dari GitHub API.");
