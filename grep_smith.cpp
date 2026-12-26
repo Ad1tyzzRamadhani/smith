@@ -215,7 +215,7 @@ std::vector<std::string> splitTopLevelJsonObjects(const std::string& itemsArray)
 }
 
 std::vector<RepoCandidate> searchGitHubRepos(const std::string& keyword) {
-    std::string q = urlEncode(keyword + " in:name,description,topics");
+    std::string q = urlEncode(keyword + " in:name");
     std::string url = "https://api.github.com/search/repositories?q=" + q + "&sort=updated&per_page=100";
     std::string json = httpGet(url);
     if (json.empty()) {
