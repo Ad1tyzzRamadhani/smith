@@ -816,6 +816,7 @@ int main(int argc, char* argv[]) {
                 kw += " ";
                 kw += argv[i];
                 if(std::isdigit(argv[i]) && argc == i) count = argv[i];
+                else count = "1";
             }
             return grep(kw, std::stoi(count));
         } else if (cmd == "get") {
