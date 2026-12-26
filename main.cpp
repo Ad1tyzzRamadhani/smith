@@ -785,6 +785,7 @@ static void printUsage() {
               << "  smith list                   Lihat daftar paket terpasang\n"
               << "  smith info <paket|url|dir>   Lihat metadata paket\n"
               << "  smith version <paket>        Lihat versi paket terpasang\n"
+              << "  smith grep <kata_kunci>      Cari repo GitHub ber-meta.crof & pilih nomor untuk install\n"
               << "  smith drop <paket>           Hapus paket dari libpath\n"
               << "  smith drop self              Hapus cru, qc, dan smith (dengan konfirmasi)\n";
 }
@@ -804,6 +805,16 @@ int main(int argc, char* argv[]) {
             cmdStatus();
         } else if (cmd == "build") {
             cmdBuild();
+        } else if (cmd == "grep") {
+            if (argc < 3) {
+                throw std::runtime_error("Kata kunci belum diisi. Coba: smith grep \"nama_paket\"");
+            }
+            std::string kw = argv[2];
+            for (int i = 3; i < argc; ++i) {
+                kw += " ";
+                kw += argv[i];
+            }
+            return grep(kw);
         } else if (cmd == "get") {
             if (argc < 3) {
                 throw std::runtime_error("Target kurang. Coba: smith get compiler");
