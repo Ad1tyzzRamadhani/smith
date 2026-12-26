@@ -364,7 +364,7 @@ int grep(const std::string& keyword) {
     std::vector<RepoCandidate> validPackages;
 
     for (auto& cand : candidates) {
-        logStep("Ditemukan " + std::to_string(candidates.size()) + " kandidat repo, memeriksa meta.crof...");
+        logStep("Ditemukan " + cand.full_name + " , memeriksa meta.crof...");
         if (fetchAndParseMetaCrof(cand)) {
             validPackages.push_back(std::move(cand));
         }
