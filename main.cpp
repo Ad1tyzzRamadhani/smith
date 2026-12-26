@@ -821,7 +821,7 @@ int main(int argc, char* argv[]) {
             int count;
             std::string kw = argv[2];
             int namec = 3;
-            if (argv[2] == "-cnt") {
+            if (kw == "-cnt") {
                 count = std::stoi(argv[3]);
                 namec = 5;
                 kw = argv[4];
