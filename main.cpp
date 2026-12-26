@@ -818,15 +818,19 @@ int main(int argc, char* argv[]) {
             if (argc < 3) {
                 throw std::runtime_error("Kata kunci belum diisi. Coba: smith grep \"nama_paket\"");
             }
-            std::string count;
+            int count;
             std::string kw = argv[2];
-            for (int i = 3; i < argc; ++i) {
+            int namec = 3;
+            if (argv[2] == "-cnt") {
+                count = std::stoi(argv[3]);
+                namec = 5;
+                kw = argv[4];
+            }
+            for (int i = namec; i < argc; ++i) {
                 kw += " ";
                 kw += argv[i];
-                if(isInteger(argv[i]) && argc == i) count = argv[i];
-                else count = "1";
             }
-            return grep(kw, std::stoi(count));
+            return grep(kw, count);
         } else if (cmd == "get") {
             if (argc < 3) {
                 throw std::runtime_error("Target kurang. Coba: smith get compiler");
