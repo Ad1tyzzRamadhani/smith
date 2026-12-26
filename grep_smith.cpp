@@ -390,7 +390,7 @@ void printMatchedRepoList(const std::string& keyword, const std::vector<RepoCand
 
 } // namespace
 
-int grep(const std::string& keyword) {
+int grep(const std::string& keyword, int count) {
     using namespace grep_ui;
 
     if (trimStr(keyword).empty()) {
@@ -404,10 +404,13 @@ int grep(const std::string& keyword) {
     std::vector<RepoCandidate> validPackages;
 
     for (auto& cand : candidates) {
+        int total = 0;
         logStep("Ditemukan " + cand.full_name + " , memeriksa...");
         if (repoNameMatchesKeyword(cand.full_name, keyword))
         if (fetchAndParseMetaCrof(cand)) {
             validPackages.push_back(std::move(cand));
+            total++;
+            if(total == count) break;
         }
     }
 
