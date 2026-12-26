@@ -113,6 +113,27 @@ std::string execCommandCapture(const std::string& cmd) {
     return output;
 }
 
+std::string toLowerStr(std::string s) {
+    for (char& c : s) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    return s;
+}
+
+bool repoNameMatchesKeyword(const std::string& fullName, const std::string& keyword) {
+    std::string lowerFull = toLowerStr(fullName);
+    std::string lowerKw = toLowerStr(trimStr(keyword));
+    if (lowerKw.empty()) return false;
+
+    if (lowerKw.find('/') != std::string::npos) {
+        return lowerFull.find(lowerKw) != std::string::npos;
+    }
+
+    size_t slash = lowerFull.find('/');
+    std::string repoOnly = (slash == std::string::npos) ? lowerFull : lowerFull.substr(slash + 1);
+    return repoOnly.find(lowerKw) != std::string::npos;
+}
+
 bool hasToolInPath(const std::string& tool) {
     std::string check = "command -v " + shellQuoteStr(tool) + " >/dev/null 2>&1";
     return std::system(check.c_str()) == 0;
@@ -364,7 +385,8 @@ int grep(const std::string& keyword) {
     std::vector<RepoCandidate> validPackages;
 
     for (auto& cand : candidates) {
-        logStep("Ditemukan " + cand.full_name + " , memeriksa meta.crof...");
+        logStep("Ditemukan " + cand.full_name + " , memeriksa...");
+        if (repoNameMatchesKeyword(cand.full_name, keyword))
         if (fetchAndParseMetaCrof(cand)) {
             validPackages.push_back(std::move(cand));
         }
