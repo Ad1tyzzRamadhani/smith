@@ -236,6 +236,27 @@ std::vector<std::string> splitTopLevelJsonObjects(const std::string& itemsArray)
 }
 
 std::vector<RepoCandidate> searchGitHubRepos(const std::string& keyword) {
+    std::string trimmed = trimStr(keyword);
+    std::vector<RepoCandidate> found;
+
+    // 1. Jika kata kunci berbentuk "owner/repo", cek endpoint repo langsung terlebih dulu
+    size_t slashPos = trimmed.find('/');
+    if (slashPos != std::string::npos && slashPos > 0 && slashPos + 1 < trimmed.size()) {
+        std::string repoApiUrl = "https://api.github.com/repos/" + urlEncode(trimmed);
+        std::string singleJson = httpGet(repoApiUrl);
+        if (!singleJson.empty()) {
+            RepoCandidate direct;
+            direct.full_name = extractJsonStringField(singleJson, "full_name");
+            direct.clone_url = extractJsonStringField(singleJson, "clone_url");
+            direct.default_branch = extractJsonStringField(singleJson, "default_branch");
+            direct.description = extractJsonStringField(singleJson, "description");
+            if (direct.default_branch.empty()) direct.default_branch = "main";
+            if (!direct.full_name.empty() && !direct.clone_url.empty()) {
+                found.push_back(std::move(direct));
+                return found;
+            }
+        }
+    }
     std::string q = urlEncode(keyword + " in:name");
     std::string url = "https://api.github.com/search/repositories?q=" + q + "&sort=updated&per_page=100";
     std::string json = httpGet(url);
