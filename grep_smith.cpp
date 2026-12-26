@@ -11,9 +11,9 @@
 #include <stdexcept>
 
 namespace fs = std::filesystem;
-
+static void cmdInstall(const std::string& source);
 // Deklarasi fungsi milik smith yang sudah ada di file utama
-extern void cmdInstall(const std::string& source);
+//extern void cmdInstall(const std::string& source);
 
 namespace grep_ui {
     inline constexpr const char* reset  = "\033[0m";
@@ -215,7 +215,7 @@ std::vector<std::string> splitTopLevelJsonObjects(const std::string& itemsArray)
 }
 
 std::vector<RepoCandidate> searchGitHubRepos(const std::string& keyword) {
-    std::string q = urlEncode(keyword + " in:name");
+    std::string q = urlEncode(keyword + " in:name,description,topics");
     std::string url = "https://api.github.com/search/repositories?q=" + q + "&per_page=15";
     std::string json = httpGet(url);
     if (json.empty()) {
