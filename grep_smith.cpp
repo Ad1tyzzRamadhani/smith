@@ -297,8 +297,6 @@ std::vector<RepoCandidate> searchGitHubRepos(const std::string& keyword) {
 
     std::string itemsSlice = json.substr(arrStart, arrEnd - arrStart + 1);
     std::vector<std::string> rawObjs = splitTopLevelJsonObjects(itemsSlice);
-
-    std::vector<RepoCandidate> found;
     for (const auto& obj : rawObjs) {
         RepoCandidate cand;
         cand.full_name = extractJsonStringField(obj, "full_name");
