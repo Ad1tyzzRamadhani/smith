@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <cstdlib>
 #include <chrono>
+#include "grep_smith.cpp"
 
 namespace fs = std::filesystem;
 
