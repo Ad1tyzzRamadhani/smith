@@ -9,6 +9,8 @@
 #include <stdexcept>
 #include <cstdlib>
 #include <chrono>
+#include <charconv>
+#include <string_view>
 #include "grep_smith.cpp"
 
 namespace fs = std::filesystem;
@@ -303,6 +305,12 @@ static void copyLibraryToLibPath(const fs::path& srcDir, const fs::path& targetP
             fs::copy_file(entry.path(), outPath, fs::copy_options::overwrite_existing);
         }
     }
+}
+
+static bool isInteger(std::string_view s) {
+    long long val;
+    auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), val);
+    return ec == std::errc() && ptr == s.data() + s.size();
 }
 
 static void buildAndInstallComponent(
@@ -815,7 +823,7 @@ int main(int argc, char* argv[]) {
             for (int i = 3; i < argc; ++i) {
                 kw += " ";
                 kw += argv[i];
-                if(std::isdigit(argv[i]) && argc == i) count = argv[i];
+                if(isInteger(argv[i]) && argc == i) count = argv[i];
                 else count = "1";
             }
             return grep(kw, std::stoi(count));
