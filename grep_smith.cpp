@@ -216,7 +216,7 @@ std::vector<std::string> splitTopLevelJsonObjects(const std::string& itemsArray)
 
 std::vector<RepoCandidate> searchGitHubRepos(const std::string& keyword) {
     std::string q = urlEncode(keyword + " in:name,description,topics");
-    std::string url = "https://api.github.com/search/repositories?q=" + q + "&per_page=15";
+    std::string url = "https://api.github.com/search/repositories?q=" + q + "&sort=updated&per_page=100";
     std::string json = httpGet(url);
     if (json.empty()) {
         throw std::runtime_error("Gagal mengambil data pencarian dari GitHub API.");
@@ -364,6 +364,7 @@ int grep(const std::string& keyword) {
     std::vector<RepoCandidate> validPackages;
 
     for (auto& cand : candidates) {
+        logStep("Ditemukan " + std::to_string(candidates.size()) + " kandidat repo, memeriksa meta.crof...");
         if (fetchAndParseMetaCrof(cand)) {
             validPackages.push_back(std::move(cand));
         }
