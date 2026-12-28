@@ -12,6 +12,7 @@
 #include <charconv>
 #include <string_view>
 #include "grep_smith.cpp"
+bool is_use_global_env = false;
 
 namespace fs = std::filesystem;
 
@@ -202,6 +203,18 @@ static void writeFile(const fs::path& path, const std::string& content) {
 }
 
 static std::string loadLibPath(const fs::path& configPath = "config.crof") {
+    if (is_use_global_env) {
+        std::string envLibPath = getEnvOrDefault("Q_LIB_PATH");
+        if (envLibPath.empty()) {
+            throw std::runtime_error(
+                "Q_LIB_PATH belum diset atau kosong saat menggunakan -globalib."
+            );
+        }
+        if (envLibPath.back() != '/' && envLibPath.back() != '\\') {
+            envLibPath += '/';
+        }
+        return envLibPath;
+    }
     if (!fs::exists(configPath)) {
         return "";
     }
@@ -796,18 +809,32 @@ static void printUsage() {
               << "  smith version <paket>        Lihat versi paket terpasang\n"
               << "  smith grep <kata_kunci>      Cari repo GitHub ber-meta.crof & pilih nomor untuk install\n"
               << "  smith drop <paket>           Hapus paket dari libpath\n"
+              << "  -globalib                    Gunakan $Q_LIB_PATH sebagai libpath (abaikan config.crof)\n";
               << "  smith drop self              Hapus cru, qc, dan smith (dengan konfirmasi)\n";
 }
 
 int main(int argc, char* argv[]) {
     try {
-        if (argc < 2) {
+        std::vector<std::string> args;
+        args.reserve(static_cast<size_t>(argc));
+        args.emplace_back(argv[0]);
+
+        for (int i = 1; i < argc; ++i) {
+            std::string a = argv[i];
+            if (a == "-globalib") {
+                is_use_global_env = true;
+            } else {
+                args.push_back(std::move(a));
+            }
+        }
+
+        if (args.size() < 2) {
             printUsage();
             return 1;
         }
 
-        std::string cmd = argv[1];
-        if (cmd == "help" || cmd == "-h" || cmd == "--help") {
+        std::string cmd = args[1];
+        if (cmd == "help" || cmd == "-h") {
             printUsage();
             return 0;
         } else if (cmd == "status") {
@@ -815,73 +842,76 @@ int main(int argc, char* argv[]) {
         } else if (cmd == "build") {
             cmdBuild();
         } else if (cmd == "grep") {
-            if (argc < 3) {
+            if (args.size() < 3) {
                 throw std::runtime_error("Kata kunci belum diisi. Coba: smith grep \"nama_paket\"");
             }
             int count = 1;
-            std::string kw = argv[2];
-            int namec = 3;
+            std::string kw = args[2];
+            size_t namec = 3;
             if (kw == "-cnt") {
-                count = std::stoi(argv[3]);
+                if (args.size() < 5) {
+                    throw std::runtime_error("Format -cnt tidak lengkap. Coba: smith grep -cnt 5 \"nama_paket\"");
+                }
+                count = std::stoi(args[3]);
                 namec = 5;
-                kw = argv[4];
+                kw = args[4];
             }
-            for (int i = namec; i < argc; ++i) {
+            for (size_t i = namec; i < args.size(); ++i) {
                 kw += " ";
-                kw += argv[i];
+                kw += args[i];
             }
             return grep(kw, count);
         } else if (cmd == "get") {
-            if (argc < 3) {
+            if (args.size() < 3) {
                 throw std::runtime_error("Target kurang. Coba: smith get compiler");
             }
-            std::string target = argv[2];
-            if (target == "compiler" || target == "qc") {
+            std::string target = args[2];
+            if (target == "compiler") {
                 cmdGetCompiler();
             } else {
                 throw std::runtime_error("Target 'get' tidak dikenal: " + target);
             }
         } else if (cmd == "make") {
-            if (argc < 3) {
+            if (args.size() < 3) {
                 throw std::runtime_error("Nama proyek belum diisi.");
             }
-            cmdMakeProject(argv[2]);
-        } else if (cmd == "install" || cmd == "add" || cmd == "push") {
-            if (argc < 3) {
+            cmdMakeProject(args[2]);
+        } else if (cmd == "install" || cmd == "add") {
+            if (args.size() < 3) {
                 throw std::runtime_error("URL repository atau path folder belum diisi.");
             }
-            cmdInstall(argv[2]);
+            cmdInstall(args[2]);
         } else if (cmd == "update" || cmd == "up") {
-            if (argc < 3) {
+            if (args.size() < 3) {
                 throw std::runtime_error("Nama paket atau --all belum diisi.");
             }
-            std::string target = argv[2];
-            if (target == "--all" || target == "all") {
+            std::string target = args[2];
+            if (target == "-all") {
                 cmdUpdateAll();
             } else {
                 cmdUpdate(target);
             }
         } else if (cmd == "inspect" || cmd == "info" || cmd == "check") {
-            if (argc < 3) {
+            if (args.size() < 3) {
                 throw std::runtime_error("URL repository atau path folder belum diisi.");
             }
             if (cmd == "info") {
-                cmdInfo(argv[2]);
+                cmdInfo(args[2]);
             } else {
-                cmdInspect(argv[2]);
+                cmdInspect(args[2]);
             }
         } else if (cmd == "version") {
-            if (argc < 3) {
+            if (args.size() < 3) {
                 throw std::runtime_error("Nama paket belum diisi.");
             }
-            cmdVersion(argv[2]);
+            cmdVersion(args[2]);
         } else if (cmd == "drop") {
-            if (argc < 3) {
+            if (args.size() < 3) {
                 throw std::runtime_error("Nama paket belum diisi (atau 'smith drop self').");
             }
-            std::string target = argv[2];
+            std::string target = args[2];
             if (target == "self") {
-                cmdDropSelf(argv[0]);
+                cmdDropSelf(args[0].c_str());
             } else {
                 cmdDropPackage(target);
             }
@@ -896,4 +926,6 @@ int main(int argc, char* argv[]) {
         std::cerr << color::err << "[smith][error] " << color::reset << ex.what() << "\n";
         return 1;
     }
+}
+
 }
