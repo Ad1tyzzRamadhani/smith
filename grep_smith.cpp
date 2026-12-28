@@ -11,6 +11,7 @@
 #include <stdexcept>
 
 namespace fs = std::filesystem;
+bool is_use_global_env = false;
 static void cmdInstall(const std::string& source);
 // Deklarasi fungsi milik smith yang sudah ada di file utama
 //extern void cmdInstall(const std::string& source);
