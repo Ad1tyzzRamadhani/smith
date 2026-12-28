@@ -116,9 +116,9 @@ static std::string getEnvOrDefault(const char* name, const std::string& fallback
 }
 
 static fs::path resolveBinDir() {
-    std::string prefix = getEnvOrDefault("PREFIX");
+    std::string prefix = getEnvOrDefault("PATH");
     if (!prefix.empty()) {
-        return fs::path(prefix) / "bin";
+        return fs::path(prefix);
     }
     return fs::path("/usr/local/bin");
 }
