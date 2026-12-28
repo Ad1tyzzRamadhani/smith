@@ -809,7 +809,7 @@ static void printUsage() {
               << "  smith version <paket>        Lihat versi paket terpasang\n"
               << "  smith grep <kata_kunci>      Cari repo GitHub ber-meta.crof & pilih nomor untuk install\n"
               << "  smith drop <paket>           Hapus paket dari libpath\n"
-              << "  -globalib                    Gunakan $Q_LIB_PATH sebagai libpath (abaikan config.crof)\n";
+              << "  -globalib                    Gunakan $Q_LIB_PATH sebagai libpath (abaikan config.crof)\n"
               << "  smith drop self              Hapus cru, qc, dan smith (dengan konfirmasi)\n";
 }
 
