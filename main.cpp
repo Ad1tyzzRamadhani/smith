@@ -856,10 +856,6 @@ int main(int argc, char* argv[]) {
                 namec = 5;
                 kw = args[4];
             }
-            for (size_t i = namec; i < args.size(); ++i) {
-                kw += " ";
-                kw += args[i];
-            }
             return grep(kw, count);
         } else if (cmd == "get") {
             if (args.size() < 3) {
