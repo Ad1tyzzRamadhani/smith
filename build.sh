@@ -16,6 +16,6 @@ fi
 
 "$CXX_BIN" -std=c++17 -O2 main.cpp -o smith
 chmod +x smith
-mv smith "$PREFIX/bin/"
+mv smith "$PATH/"
 cd
 rm -rf "$WORK_DIR"
