@@ -12,17 +12,18 @@
 #include <charconv>
 #include <string_view>
 #include "grep_smith.cpp"
+
 bool is_use_global_env = false;
 
 namespace fs = std::filesystem;
 
 namespace color {
-    inline constexpr const char* reset = "\033[0m";
-    inline constexpr const char* brand = "\033[38;5;110m"; // biru keabu-abuan lembut
-    inline constexpr const char* accent= "\033[38;5;151m"; // hijau sage lembut
-    inline constexpr const char* warn  = "\033[38;5;222m"; // kuning pastel lembut
-    inline constexpr const char* dim   = "\033[38;5;245m"; // abu-abu netral
-    inline constexpr const char* err   = "\033[38;5;210m"; // merah coral lembut
+    inline constexpr const char* reset  = "\033[0m";
+    inline constexpr const char* blue   = "\033[38;5;75m";   // soft sky blue
+    inline constexpr const char* purple = "\033[38;5;141m";  // soft lavender/violet
+    inline constexpr const char* green  = "\033[38;5;114m";  // soft mint/emerald green
+    inline constexpr const char* dim    = "\033[38;5;246m";  // muted gray
+    inline constexpr const char* err    = "\033[38;5;204m";  // soft rose/coral
 }
 
 struct PackageMeta {
@@ -34,19 +35,22 @@ struct PackageMeta {
 };
 
 static void logInfo(const std::string& msg) {
-    std::cout << color::brand << "[smith]" << color::reset << " " << msg << "\n";
+    std::cout << color::blue << "[smith]" << color::reset
+              << color::purple << " ~ " << color::reset << msg << "\n";
 }
 
 static void logStep(const std::string& msg) {
-    std::cout << color::dim << "  · " << color::reset << msg << "\n";
+    std::cout << color::purple << "  ->" << color::reset
+              << color::dim << " " << msg << color::reset << "\n";
 }
 
 static void logOk(const std::string& msg) {
-    std::cout << color::accent << "  ✓ " << color::reset << msg << "\n";
+    std::cout << color::green << "  ok!" << color::reset << " " << msg << "\n";
 }
 
 static void logWarn(const std::string& msg) {
-    std::cout << color::warn << "  ! " << color::reset << msg << "\n";
+    std::cout << color::purple << "  !" << color::reset
+              << color::blue << " " << msg << color::reset << "\n";
 }
 
 static std::string trim(const std::string& s) {
@@ -117,9 +121,13 @@ static std::string getEnvOrDefault(const char* name, const std::string& fallback
 }
 
 static fs::path resolveBinDir() {
-    std::string prefix = getEnvOrDefault("PATH");
-    if (!prefix.empty()) {
-        return fs::path(prefix);
+    std::string pathEnv = getEnvOrDefault("PATH");
+    if (!pathEnv.empty()) {
+        size_t pos = pathEnv.find(':');
+        std::string firstDir = (pos == std::string::npos) ? pathEnv : pathEnv.substr(0, pos);
+        if (!firstDir.empty()) {
+            return fs::path(firstDir);
+        }
     }
     return fs::path("/usr/local/bin");
 }
@@ -159,26 +167,29 @@ static std::string findBinaryInPath(const std::string& binName) {
 static void printBinaryStatus(const std::string& binName, const fs::path& fallbackBinDir) {
     std::string inPath = findBinaryInPath(binName);
     if (!inPath.empty()) {
-        std::cout << color::accent << "  ✓ " << color::reset << binName
-                  << color::dim << "  -> " << color::reset << inPath << "\n";
+        std::cout << color::green << "  ok! " << color::reset
+                  << color::blue << binName << color::reset
+                  << color::purple << " -> " << color::reset << inPath << "\n";
         return;
     }
 
     std::error_code ec;
     fs::path inPrefix = fallbackBinDir / binName;
     if (fs::exists(inPrefix, ec) && fs::is_regular_file(inPrefix, ec)) {
-        std::cout << color::warn << "  ! " << color::reset << binName
-                  << color::dim << "  ada di " << inPrefix.string()
-                  << " (belum terdeteksi di PATH)" << color::reset << "\n";
+        std::cout << color::purple << "  ! " << color::reset
+                  << color::blue << binName << color::reset
+                  << color::dim << " found at " << inPrefix.string()
+                  << " (not in PATH)" << color::reset << "\n";
     } else {
-        std::cout << color::err << "  ✗ " << color::reset << binName
-                  << color::dim << "  tidak ditemukan di PATH" << color::reset << "\n";
+        std::cout << color::err << "  x " << color::reset
+                  << color::blue << binName << color::reset
+                  << color::dim << " not found in PATH" << color::reset << "\n";
     }
 }
 
 static void cmdStatus() {
     fs::path binDir = resolveBinDir();
-    logInfo("Status binary toolchain");
+    logInfo("Toolchain binary status");
     printBinaryStatus("qc", binDir);
     printBinaryStatus("cru", binDir);
     printBinaryStatus("smith", binDir);
@@ -187,7 +198,7 @@ static void cmdStatus() {
 static std::string readFile(const fs::path& path) {
     std::ifstream file(path);
     if (!file) {
-        throw std::runtime_error("Gagal membuka file: " + path.string());
+        throw std::runtime_error("Failed to open file: " + path.string());
     }
     std::ostringstream buffer;
     buffer << file.rdbuf();
@@ -197,7 +208,7 @@ static std::string readFile(const fs::path& path) {
 static void writeFile(const fs::path& path, const std::string& content) {
     std::ofstream file(path);
     if (!file) {
-        throw std::runtime_error("Gagal menulis file: " + path.string());
+        throw std::runtime_error("Failed to write file: " + path.string());
     }
     file << content;
 }
@@ -207,7 +218,7 @@ static std::string loadLibPath(const fs::path& configPath = "config.crof") {
         std::string envLibPath = getEnvOrDefault("Q_LIB_PATH");
         if (envLibPath.empty()) {
             throw std::runtime_error(
-                "Q_LIB_PATH belum diset atau kosong saat menggunakan -globalib."
+                "Q_LIB_PATH is not set or empty while using -globalib."
             );
         }
         if (envLibPath.back() != '/' && envLibPath.back() != '\\') {
@@ -235,7 +246,7 @@ static std::string loadLibPath(const fs::path& configPath = "config.crof") {
 
 static PackageMeta parseMetaCrof(const fs::path& metaPath) {
     if (!fs::exists(metaPath)) {
-        throw std::runtime_error("meta.crof tidak ditemukan di: " + metaPath.string());
+        throw std::runtime_error("meta.crof not found at: " + metaPath.string());
     }
 
     PackageMeta meta;
@@ -260,7 +271,7 @@ static PackageMeta parseMetaCrof(const fs::path& metaPath) {
     }
 
     if (meta.pacname.empty()) {
-        throw std::runtime_error("meta.crof tidak valid: 'pacname' kosong.");
+        throw std::runtime_error("Invalid meta.crof: 'pacname' is empty.");
     }
     if (meta.version.empty()) meta.version = "0.0.0";
     if (meta.author.empty()) meta.author = "unknown";
@@ -269,11 +280,11 @@ static PackageMeta parseMetaCrof(const fs::path& metaPath) {
 }
 
 static void printMeta(const PackageMeta& meta) {
-    std::cout << color::dim << "  paket   : " << color::reset << meta.pacname << "\n";
-    std::cout << color::dim << "  versi   : " << color::reset << meta.version << "\n";
-    std::cout << color::dim << "  author  : " << color::reset << meta.author << "\n";
+    std::cout << color::purple << "  package : " << color::reset << color::blue << meta.pacname << color::reset << "\n";
+    std::cout << color::purple << "  version : " << color::reset << color::green << meta.version << color::reset << "\n";
+    std::cout << color::purple << "  author  : " << color::reset << meta.author << "\n";
     if (!meta.srcurl.empty()) {
-        std::cout << color::dim << "  srcurl  : " << color::reset << meta.srcurl << "\n";
+        std::cout << color::purple << "  srcurl  : " << color::reset << color::dim << meta.srcurl << color::reset << "\n";
     }
 }
 
@@ -288,7 +299,7 @@ static void cloneRepo(const std::string& repoUrl, const fs::path& destDir) {
     std::string cmd = "git clone --depth 1 " + shellsQuote(repoUrl) + " " + shellsQuote(destDir.string());
     int status = std::system(cmd.c_str());
     if (status != 0) {
-        throw std::runtime_error("Gagal mengunduh repository: " + repoUrl);
+        throw std::runtime_error("Failed to clone repository: " + repoUrl);
     }
 }
 
@@ -326,33 +337,64 @@ static bool isInteger(std::string_view s) {
     return ec == std::errc() && ptr == s.data() + s.size();
 }
 
+static void injectNativeTargetIntoMetaCpp(const fs::path& repoDir, const std::string& targetArch) {
+    if (targetArch.empty()) return;
+
+    fs::path rootMeta = repoDir / "meta.cpp";
+    fs::path mainMeta = repoDir / "main" / "meta.cpp";
+    fs::path metaFile;
+
+    if (fs::exists(rootMeta) && fs::is_regular_file(rootMeta)) {
+        metaFile = rootMeta;
+    } else if (fs::exists(mainMeta) && fs::is_regular_file(mainMeta)) {
+        metaFile = mainMeta;
+    } else {
+        throw std::runtime_error("meta.cpp not found in quelang root or main/ directory.");
+    }
+
+    std::string content = readFile(metaFile);
+    std::regex nativeTargetRegex(R"REGEX((native_target\s*=\s*")[^"]*("))REGEX");
+    if (!std::regex_search(content, nativeTargetRegex)) {
+        throw std::runtime_error("native_target variable not found in " + metaFile.string());
+    }
+
+    std::string updated = std::regex_replace(content, nativeTargetRegex, "$1" + targetArch + "$2");
+    writeFile(metaFile, updated);
+    logStep("Set native_target = \"" + targetArch + "\" in " + metaFile.string());
+}
+
 static void buildAndInstallComponent(
     const std::string& label,
     const std::string& repoUrl,
     const fs::path& sourceDir,
     const std::string& binaryName,
     const fs::path& binDir,
-    const std::string& cxxBin
+    const std::string& cxxBin,
+    const std::string& targetArch = ""
 ) {
-    logInfo("Memproses " + label + "...");
+    logInfo("Setting up " + label + "...");
 
     if (fs::exists(sourceDir)) {
         fs::remove_all(sourceDir);
     }
-    logStep("Mengunduh dari " + repoUrl);
+    logStep("Cloning " + repoUrl);
     cloneRepo(repoUrl, sourceDir);
+
+    if (!targetArch.empty()) {
+        injectNativeTargetIntoMetaCpp(sourceDir, targetArch);
+    }
 
     fs::path mainCpp = sourceDir / "main.cpp";
     if (!fs::exists(mainCpp)) {
-        throw std::runtime_error("main.cpp tidak ditemukan pada " + label + ": " + sourceDir.string());
+        throw std::runtime_error("main.cpp not found in " + label + ": " + sourceDir.string());
     }
 
     fs::path builtBin = sourceDir / binaryName;
-    logStep("Mengompilasi " + binaryName + " (" + cxxBin + " -std=c++17 -O2)...");
+    logStep("Compiling " + binaryName + " with " + cxxBin + " (-std=c++17 -O2)...");
     std::string compileCmd = "cd " + shellsQuote(sourceDir.string()) + " && " +
                              shellsQuote(cxxBin) + " -std=c++17 -O2 main.cpp -o " + shellsQuote(binaryName);
     if (std::system(compileCmd.c_str()) != 0 || !fs::exists(builtBin)) {
-        throw std::runtime_error("Kompilasi " + binaryName + " gagal.");
+        throw std::runtime_error("Failed to compile " + binaryName + ".");
     }
 
     fs::create_directories(binDir);
@@ -360,16 +402,16 @@ static void buildAndInstallComponent(
     std::string installCmd = "chmod +x " + shellsQuote(builtBin.string()) + " && mv " +
                              shellsQuote(builtBin.string()) + " " + shellsQuote(targetBin.string());
     if (std::system(installCmd.c_str()) != 0) {
-        throw std::runtime_error("Gagal memindahkan " + binaryName + " ke " + targetBin.string());
+        throw std::runtime_error("Failed to move " + binaryName + " to " + targetBin.string());
     }
 
     std::error_code ec;
     fs::remove_all(sourceDir, ec);
-    logStep("Folder clone dibersihkan: " + sourceDir.string());
-    logOk(binaryName + " terpasang di " + targetBin.string());
+    logStep("Cleaned up temporary folder: " + sourceDir.string());
+    logOk(binaryName + " installed at " + targetBin.string());
 }
 
-static void cmdGetCompiler() {
+static void cmdGetCompiler(const std::string& targetArch) {
     constexpr const char* kQuelangRepo = "https://github.com/Ad1tyzzRamadhani/quelang.git";
     constexpr const char* kCruRepo     = "https://github.com/Ad1tyzzRamadhani/Cuick-Representation-Utils-CRU.git";
 
@@ -380,23 +422,23 @@ static void cmdGetCompiler() {
     fs::path quelangDir = cwd / "quelang";
     fs::path cruDir     = cwd / "Cuick-Representation-Utils-CRU";
 
-    buildAndInstallComponent("compiler quelang (qc)", kQuelangRepo, quelangDir, "qc", binDir, cxxBin);
-    buildAndInstallComponent("CRU / IR (cru)", kCruRepo, cruDir, "cru", binDir, cxxBin);
+    buildAndInstallComponent("quelang compiler (qc)", kQuelangRepo, quelangDir, "qc", binDir, cxxBin, targetArch);
+    buildAndInstallComponent("CRU / IR (cru)", kCruRepo, cruDir, "cru", binDir, cxxBin, "");
 
-    logOk("Semua komponen compiler & CRU siap dipakai.");
+    logOk("All compiler & CRU components are ready.");
 }
 
 static void cmdMakeProject(const std::string& projectName) {
     fs::path projectDir(projectName);
     if (fs::exists(projectDir)) {
-        throw std::runtime_error("Folder tujuan sudah ada: " + projectDir.string());
+        throw std::runtime_error("Target directory already exists: " + projectDir.string());
     }
 
     fs::create_directories(projectDir / "src");
     writeFile(projectDir / "config.crof", "libpath = \"src\"\n");
     writeFile(projectDir / "main.q", "int main() { return 0; }\n");
 
-    logInfo("Proyek baru dibuat: " + projectDir.string());
+    logInfo("Created project: " + projectDir.string());
     logStep("config.crof  (libpath = \"src\")");
     logStep("src/");
     logStep("main.q");
@@ -407,14 +449,14 @@ static void cmdInspect(const std::string& source) {
     if (fs::exists(localPath)) {
         fs::path metaPath = fs::is_directory(localPath) ? (localPath / "meta.crof") : localPath;
         PackageMeta meta = parseMetaCrof(metaPath);
-        logInfo("Info paket");
+        logInfo("Package info");
         printMeta(meta);
         return;
     }
 
     fs::path tmpDir = makeTempCloneDir();
     try {
-        logInfo("Membaca metadata dari repository...");
+        logInfo("Fetching metadata from repository...");
         cloneRepo(source, tmpDir);
         PackageMeta meta = parseMetaCrof(tmpDir / "meta.crof");
         printMeta(meta);
@@ -428,24 +470,24 @@ static void cmdInspect(const std::string& source) {
 static void cmdInstall(const std::string& source) {
     std::string libPath = loadLibPath("config.crof");
     if (libPath.empty()) {
-        throw std::runtime_error("libpath tidak ditemukan di config.crof");
+        throw std::runtime_error("libpath not found in config.crof");
     }
 
     fs::path localPath(source);
     if (fs::exists(localPath) && fs::is_directory(localPath)) {
         PackageMeta meta = parseMetaCrof(localPath / "meta.crof");
-        logInfo("Memasang paket lokal...");
+        logInfo("Installing local package...");
         printMeta(meta);
 
         fs::path destDir = fs::path(libPath) / meta.pacname;
         copyLibraryToLibPath(localPath, destDir, false);
-        logOk("Terpasang ke " + destDir.string());
+        logOk("Installed to " + destDir.string());
         return;
     }
 
     fs::path tmpDir = makeTempCloneDir();
     try {
-        logInfo("Mengunduh paket dari " + source + "...");
+        logInfo("Downloading package from " + source + "...");
         cloneRepo(source, tmpDir);
 
         PackageMeta meta = parseMetaCrof(tmpDir / "meta.crof");
@@ -453,7 +495,7 @@ static void cmdInstall(const std::string& source) {
 
         fs::path destDir = fs::path(libPath) / meta.pacname;
         copyLibraryToLibPath(tmpDir, destDir, false);
-        logOk("Terpasang ke " + destDir.string());
+        logOk("Installed to " + destDir.string());
 
         fs::remove_all(tmpDir);
     } catch (...) {
@@ -465,40 +507,42 @@ static void cmdInstall(const std::string& source) {
 static void cmdList() {
     std::string libPath = loadLibPath("config.crof");
     if (libPath.empty()) {
-        throw std::runtime_error("libpath tidak ditemukan di config.crof");
+        throw std::runtime_error("libpath not found in config.crof");
     }
 
     fs::path libRoot(libPath);
     if (!fs::exists(libRoot)) {
-        logWarn("Folder libpath belum ada: " + libRoot.string());
+        logWarn("libpath directory does not exist yet: " + libRoot.string());
         return;
     }
 
-    logInfo("Paket terpasang di " + libRoot.string());
+    logInfo("Installed packages in " + libRoot.string());
     bool foundAny = false;
     for (const auto& entry : fs::directory_iterator(libRoot)) {
         if (!entry.is_directory()) continue;
         fs::path metaFile = entry.path() / "meta.crof";
         if (fs::exists(metaFile)) {
             PackageMeta meta = parseMetaCrof(metaFile);
-            std::cout << "  • " << meta.pacname << " " << color::accent << "v" << meta.version
+            std::cout << color::purple << "  ~ " << color::reset
+                      << color::blue << meta.pacname << color::reset << " "
+                      << color::green << "v" << meta.version << color::reset
                       << color::dim << " — " << meta.author << color::reset << "\n";
             foundAny = true;
         }
     }
     if (!foundAny) {
-        logStep("(belum ada paket dengan meta.crof)");
+        logStep("(no packages with meta.crof found)");
     }
 }
 
 static fs::path resolveInstalledPkgDir(const std::string& pkgName) {
     std::string libPath = loadLibPath("config.crof");
     if (libPath.empty()) {
-        throw std::runtime_error("libpath tidak ditemukan di config.crof");
+        throw std::runtime_error("libpath not found in config.crof");
     }
     fs::path pkgDir = fs::path(libPath) / pkgName;
     if (!fs::exists(pkgDir) || !fs::is_directory(pkgDir)) {
-        throw std::runtime_error("Paket tidak ditemukan di libpath: " + pkgName);
+        throw std::runtime_error("Package not found in libpath: " + pkgName);
     }
     return pkgDir;
 }
@@ -507,10 +551,10 @@ static void cmdUpdate(const std::string& pkgName) {
     fs::path pkgDir = resolveInstalledPkgDir(pkgName);
     PackageMeta currentMeta = parseMetaCrof(pkgDir / "meta.crof");
     if (currentMeta.srcurl.empty()) {
-        throw std::runtime_error("srcurl tidak ditemukan di meta.crof untuk paket: " + pkgName);
+        throw std::runtime_error("srcurl not found in meta.crof for package: " + pkgName);
     }
 
-    logInfo("Memperbarui paket '" + currentMeta.pacname + "' dari " + currentMeta.srcurl + "...");
+    logInfo("Updating package '" + currentMeta.pacname + "' from " + currentMeta.srcurl + "...");
     fs::path tmpDir = makeTempCloneDir("smith_update_");
     try {
         cloneRepo(currentMeta.srcurl, tmpDir);
@@ -518,7 +562,7 @@ static void cmdUpdate(const std::string& pkgName) {
         copyLibraryToLibPath(tmpDir, pkgDir, false);
         fs::remove_all(tmpDir);
 
-        logOk("Paket '" + updatedMeta.pacname + "' diperbarui di " + pkgDir.string());
+        logOk("Updated package '" + updatedMeta.pacname + "' in " + pkgDir.string());
         printMeta(updatedMeta);
     } catch (...) {
         fs::remove_all(tmpDir);
@@ -529,12 +573,12 @@ static void cmdUpdate(const std::string& pkgName) {
 static void cmdUpdateAll() {
     std::string libPath = loadLibPath("config.crof");
     if (libPath.empty()) {
-        throw std::runtime_error("libpath tidak ditemukan di config.crof");
+        throw std::runtime_error("libpath not found in config.crof");
     }
 
     fs::path libRoot(libPath);
     if (!fs::exists(libRoot)) {
-        logWarn("Folder libpath belum ada: " + libRoot.string());
+        logWarn("libpath directory does not exist yet: " + libRoot.string());
         return;
     }
 
@@ -547,13 +591,13 @@ static void cmdUpdateAll() {
             if (!meta.srcurl.empty()) {
                 targets.push_back(meta.pacname);
             } else {
-                logWarn("Lewati '" + meta.pacname + "' (srcurl kosong di meta.crof)");
+                logWarn("Skipping '" + meta.pacname + "' (empty srcurl in meta.crof)");
             }
         }
     }
 
     if (targets.empty()) {
-        logStep("Tidak ada paket dengan srcurl untuk diperbarui.");
+        logStep("No packages with srcurl to update.");
         return;
     }
 
@@ -644,7 +688,7 @@ static std::string queryPackageMetaField(const std::string& pkgName, const std::
     }
     auto it = meta.fields.find(fieldName);
     if (it == meta.fields.end()) {
-        throw std::runtime_error("Field '" + fieldName + "' tidak ada di meta.crof paket '" + pkgName + "'");
+        throw std::runtime_error("Field '" + fieldName + "' not found in meta.crof for '" + pkgName + "'");
     }
     return it->second;
 }
@@ -652,14 +696,14 @@ static std::string queryPackageMetaField(const std::string& pkgName, const std::
 static void cmdBuild() {
     fs::path buildFile = fs::current_path() / "build.crof";
     if (!fs::exists(buildFile) || !fs::is_regular_file(buildFile)) {
-        throw std::runtime_error("build.crof tidak ditemukan di direktori saat ini.");
+        throw std::runtime_error("build.crof not found in current directory.");
     }
 
     std::string libPath = loadLibPath("config.crof");
     std::map<std::string, std::string> vars;
     std::vector<std::string> runCmds;
 
-    logInfo("Membaca build.crof...");
+    logInfo("Reading build.crof...");
     std::istringstream iss(readFile(buildFile));
     std::string line;
     size_t lineNo = 0;
@@ -673,7 +717,7 @@ static void cmdBuild() {
             std::string rest = trim(line.substr(3));
             std::string cmdText = stripQuotes(rest);
             if (cmdText.empty()) {
-                throw std::runtime_error("Perintah run kosong pada baris " + std::to_string(lineNo));
+                throw std::runtime_error("Empty run command at line " + std::to_string(lineNo));
             }
             runCmds.push_back(cmdText);
             continue;
@@ -681,21 +725,21 @@ static void cmdBuild() {
 
         size_t eqPos = line.find('=');
         if (eqPos == std::string::npos) {
-            throw std::runtime_error("Sintaks tidak dikenali pada build.crof baris " + std::to_string(lineNo) + ": " + line);
+            throw std::runtime_error("Unrecognized syntax in build.crof at line " + std::to_string(lineNo) + ": " + line);
         }
 
         std::string varName = trim(line.substr(0, eqPos));
         std::string rhs = trim(line.substr(eqPos + 1));
 
         if (varName.empty()) {
-            throw std::runtime_error("Nama variabel kosong pada baris " + std::to_string(lineNo));
+            throw std::runtime_error("Empty variable name at line " + std::to_string(lineNo));
         }
 
         if (rhs.rfind("get package", 0) == 0) {
             std::string argsPart = trim(rhs.substr(11));
             std::vector<std::string> args = tokenizeQuotedArgs(argsPart);
             if (args.size() < 2) {
-                throw std::runtime_error("Format 'get package \"nama\" \"field\"' tidak valid pada baris " + std::to_string(lineNo));
+                throw std::runtime_error("Invalid 'get package \"name\" \"field\"' at line " + std::to_string(lineNo));
             }
             std::string pkgName = resolveBuildPlaceholders(args[0], vars, libPath);
             std::string fieldName = resolveBuildPlaceholders(args[1], vars, libPath);
@@ -711,24 +755,18 @@ static void cmdBuild() {
         logStep("run: " + finalCmd);
         int status = std::system(finalCmd.c_str());
         if (status != 0) {
-            throw std::runtime_error("Perintah gagal (exit " + std::to_string(status) + "): " + finalCmd);
+            throw std::runtime_error("Command failed (exit " + std::to_string(status) + "): " + finalCmd);
         }
     }
 
-    logOk("Build selesai.");
-}
-
-static void cmdVersion(const std::string& pkgName) {
-    fs::path pkgDir = resolveInstalledPkgDir(pkgName);
-    PackageMeta meta = parseMetaCrof(pkgDir / "meta.crof");
-    std::cout << meta.version << "\n";
+    logOk("Build complete.");
 }
 
 static void cmdDropPackage(const std::string& pkgName) {
     fs::path pkgDir = resolveInstalledPkgDir(pkgName);
     PackageMeta meta = parseMetaCrof(pkgDir / "meta.crof");
     fs::remove_all(pkgDir);
-    logOk("Paket '" + meta.pacname + "' dihapus dari " + pkgDir.string());
+    logOk("Removed package '" + meta.pacname + "' from " + pkgDir.string());
 }
 
 static void cmdDropSelf(const char* argv0) {
@@ -745,19 +783,20 @@ static void cmdDropSelf(const char* argv0) {
         }
     }
 
-    logWarn("Ini akan menghapus: cru, qc, dan smith.");
-    std::cout << color::brand << "[smith]" << color::reset
-              << " Apakah kamu yakin ingin menguninstall semuanya? [y/N]: " << std::flush;
+    logWarn("This will remove: cru, qc, and smith.");
+    std::cout << color::blue << "[smith]" << color::reset
+              << color::purple << " ~ " << color::reset
+              << "Are you sure you want to uninstall everything? [y/N]: " << std::flush;
 
     std::string answer;
     if (!std::getline(std::cin, answer)) {
-        logStep("Dibatalkan.");
+        logStep("Cancelled.");
         return;
     }
 
     std::string normalized = toLower(trim(answer));
-    if (normalized != "y" && normalized != "ya" && normalized != "yes") {
-        logStep("Uninstall dibatalkan.");
+    if (normalized != "y" && normalized != "yes") {
+        logStep("Uninstall cancelled.");
         return;
     }
 
@@ -766,18 +805,18 @@ static void cmdDropSelf(const char* argv0) {
         if (fs::exists(p, ec)) {
             fs::remove_all(p, ec);
             if (ec) {
-                throw std::runtime_error("Gagal menghapus " + name + " (" + p.string() + "): " + ec.message());
+                throw std::runtime_error("Failed to remove " + name + " (" + p.string() + "): " + ec.message());
             }
-            logOk("Dihapus: " + name + " (" + p.string() + ")");
+            logOk("Removed: " + name + " (" + p.string() + ")");
         } else {
-            logStep("Tidak ditemukan: " + name + " (" + p.string() + ")");
+            logStep("Not found: " + name + " (" + p.string() + ")");
         }
     };
 
     removeIfExists(cruBin, "cru");
     removeIfExists(qcBin, "qc");
     removeIfExists(smithBin, "smith");
-    logOk("Uninstall selesai.");
+    logOk("Uninstall complete.");
 }
 
 static void cmdInfo(const std::string& target) {
@@ -786,7 +825,7 @@ static void cmdInfo(const std::string& target) {
         fs::path installedMeta = fs::path(libPath) / target / "meta.crof";
         if (fs::exists(installedMeta)) {
             PackageMeta meta = parseMetaCrof(installedMeta);
-            logInfo("Info paket terpasang");
+            logInfo("Installed package info");
             printMeta(meta);
             return;
         }
@@ -795,22 +834,22 @@ static void cmdInfo(const std::string& target) {
 }
 
 static void printUsage() {
-    std::cout << color::brand << "smith" << color::reset
-              << color::dim << " — project, package & quelang toolchain helper\n\n" << color::reset
-              << "Perintah:\n"
-              << "  smith make <nama>            Buat proyek baru (config.crof, src/, main.q)\n"
-              << "  smith get compiler           Pasang / update compiler qc dan CRU ke PATH\n"
-              << "  smith status                 Cek keberadaan binary qc, cru, dan smith di PATH\n"
-              << "  smith build                  Jalankan perintah build dari build.crof\n"
-              << "  smith install <url|folder>   Pasang paket ke libpath\n"
-              << "  smith update <paket|--all>   Perbarui paket (atau semua paket) dari srcurl\n"
-              << "  smith list                   Lihat daftar paket terpasang\n"
-              << "  smith info <paket|url|dir>   Lihat metadata paket\n"
-              << "  smith version <paket>        Lihat versi paket terpasang\n"
-              << "  smith grep <kata_kunci>      Cari repo GitHub ber-meta.crof & pilih nomor untuk install\n"
-              << "  smith drop <paket>           Hapus paket dari libpath\n"
-              << "  -globalib                    Gunakan $Q_LIB_PATH sebagai libpath (abaikan config.crof)\n"
-              << "  smith drop self              Hapus cru, qc, dan smith (dengan konfirmasi)\n";
+    std::cout << color::blue << "smith" << color::reset
+              << color::purple << " ~ " << color::reset
+              << color::green << "quelang toolchain & package helper\n\n" << color::reset
+              << color::blue << "Commands:\n" << color::reset
+              << "  smith new <name>                    Create a new project (config.crof, src/, main.q)\n"
+              << "  smith get compiler [-target=<arch>]  Install or update qc and CRU to PATH\n"
+              << "  smith status                         Check qc, cru, and smith binaries in PATH\n"
+              << "  smith build                          Run build steps from build.crof\n"
+              << "  smith install <url|dir>              Install package into libpath\n"
+              << "  smith update <pkg|-all>               Update package(s) from srcurl\n"
+              << "  smith list                           List installed packages\n"
+              << "  smith info <pkg|url|dir>             Show package metadata\n"
+              << "  smith grep [-cnt N] <keyword>        Search GitHub repos with meta.crof & install\n"
+              << "  smith drop <pkg>                     Remove package from libpath\n"
+              << "  -globalib                            Use $Q_LIB_PATH as libpath (ignore config.crof)\n"
+              << "  smith drop self                      Remove cru, qc, and smith (with confirmation)\n";
 }
 
 int main(int argc, char* argv[]) {
@@ -843,14 +882,15 @@ int main(int argc, char* argv[]) {
             cmdBuild();
         } else if (cmd == "grep") {
             if (args.size() < 3) {
-                throw std::runtime_error("Kata kunci belum diisi. Coba: smith grep \"nama_paket\"");
+                throw std::runtime_error("Missing keyword. Try: smith grep \"package_name\"");
             }
             int count = 1;
             std::string kw = args[2];
             size_t namec = 3;
+            (void)namec;
             if (kw == "-cnt") {
                 if (args.size() < 5) {
-                    throw std::runtime_error("Format -cnt tidak lengkap. Coba: smith grep -cnt 5 \"nama_paket\"");
+                    throw std::runtime_error("Incomplete -cnt flag. Try: smith grep -cnt 5 \"package_name\"");
                 }
                 count = std::stoi(args[3]);
                 namec = 5;
@@ -859,27 +899,39 @@ int main(int argc, char* argv[]) {
             return grep(kw, count);
         } else if (cmd == "get") {
             if (args.size() < 3) {
-                throw std::runtime_error("Target kurang. Coba: smith get compiler");
+                throw std::runtime_error("Missing target. Try: smith get compiler");
             }
             std::string target = args[2];
             if (target == "compiler") {
-                cmdGetCompiler();
+                std::string targetArch;
+                for (size_t i = 3; i < args.size(); ++i) {
+                    const std::string& opt = args[i];
+                    constexpr std::string_view kPrefix = "-target=";
+                    if (opt.rfind(kPrefix, 0) == 0) {
+                        targetArch = opt.substr(kPrefix.size());
+                    } else if (opt == "-target" && i + 1 < args.size()) {
+                        targetArch = args[++i];
+                    } else {
+                        throw std::runtime_error("Unknown option for 'get compiler': " + opt);
+                    }
+                }
+                cmdGetCompiler(targetArch);
             } else {
-                throw std::runtime_error("Target 'get' tidak dikenal: " + target);
+                throw std::runtime_error("Unknown 'get' target: " + target);
             }
-        } else if (cmd == "make") {
+        } else if (cmd == "new") {
             if (args.size() < 3) {
-                throw std::runtime_error("Nama proyek belum diisi.");
+                throw std::runtime_error("Project name is required.");
             }
             cmdMakeProject(args[2]);
         } else if (cmd == "install" || cmd == "add") {
             if (args.size() < 3) {
-                throw std::runtime_error("URL repository atau path folder belum diisi.");
+                throw std::runtime_error("Repository URL or directory path is required.");
             }
             cmdInstall(args[2]);
         } else if (cmd == "update" || cmd == "up") {
             if (args.size() < 3) {
-                throw std::runtime_error("Nama paket atau --all belum diisi.");
+                throw std::runtime_error("Package name or -all is required.");
             }
             std::string target = args[2];
             if (target == "-all") {
@@ -889,21 +941,16 @@ int main(int argc, char* argv[]) {
             }
         } else if (cmd == "inspect" || cmd == "info" || cmd == "check") {
             if (args.size() < 3) {
-                throw std::runtime_error("URL repository atau path folder belum diisi.");
+                throw std::runtime_error("Repository URL or directory path is required.");
             }
             if (cmd == "info") {
                 cmdInfo(args[2]);
             } else {
                 cmdInspect(args[2]);
             }
-        } else if (cmd == "version") {
-            if (args.size() < 3) {
-                throw std::runtime_error("Nama paket belum diisi.");
-            }
-            cmdVersion(args[2]);
         } else if (cmd == "drop") {
             if (args.size() < 3) {
-                throw std::runtime_error("Nama paket belum diisi (atau 'smith drop self').");
+                throw std::runtime_error("Package name is required (or 'smith drop self').");
             }
             std::string target = args[2];
             if (target == "self") {
@@ -919,7 +966,7 @@ int main(int argc, char* argv[]) {
         }
         return 0;
     } catch (const std::exception& ex) {
-        std::cerr << color::err << "[smith][error] " << color::reset << ex.what() << "\n";
+        std::cerr << color::err << "[smith][oops] " << color::reset << ex.what() << "\n";
         return 1;
     }
 }
